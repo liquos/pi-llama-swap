@@ -49,8 +49,14 @@ interface SwapModel {
 	description?: string;
 	context_length?: number;
 	context_window?: number;
-	architecture?: { input_modalities?: string[] };
-	capabilities?: { vision?: boolean; function_calling?: boolean };
+	architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+	capabilities?: {
+		vision?: boolean;
+		function_calling?: boolean;
+		decisions?: boolean;
+		embeddings?: boolean;
+		reranker?: boolean;
+	};
 	reasoning?: { supported?: boolean; mandatory?: boolean; supported_efforts?: string[] };
 	reasoning_options?: { type?: string; values?: string[] }[];
 	meta?: {
@@ -170,6 +176,14 @@ function isVision(model: SwapModel): boolean {
 	return model.architecture?.input_modalities?.includes("image") === true || model.capabilities?.vision === true;
 }
 
+function isChatModel(model: SwapModel): boolean {
+	const caps = model.capabilities;
+	if (caps?.decisions || caps?.embeddings || caps?.reranker) return false;
+	const out = model.architecture?.output_modalities;
+	if (Array.isArray(out) && out.length > 0) return out.includes("text");
+	return true;
+}
+
 function toProviderModel(model: SwapModel, settings: Settings) {
 	const contextWindow = contextWindowOf(model, settings.contextWindow);
 	const maxTokens = Math.min(settings.maxTokens ?? Math.floor(contextWindow / 4), contextWindow);
@@ -198,7 +212,8 @@ export default async function (pi: ExtensionAPI) {
 	const settings = await resolveSettings();
 	let catalog = new Map<string, SwapModel>();
 
-	const providerModels = () => [...catalog.values()].map((model) => toProviderModel(model, settings));
+	const providerModels = () =>
+		[...catalog.values()].filter(isChatModel).map((model) => toProviderModel(model, settings));
 
 	try {
 		const models = await fetchCatalog(settings.server, settings.apiKey);

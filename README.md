@@ -78,7 +78,7 @@ The extension reads `GET /v1/models` at startup and on provider refresh. It uses
 | Image input | `architecture.input_modalities` contains `image`, or `capabilities.vision` |
 | Thinking levels | `meta.llamaswap.reasoning.efforts`, `reasoning.supported_efforts`, `reasoning_options`, then `meta.llamaswap.reasoning_levels` |
 
-All models are listed, including unloaded ones. llama-swap loads a model when the first request for it arrives.
+Chat models only are listed, including unloaded ones. Models with `capabilities.decisions`, `capabilities.embeddings`, or `capabilities.reranker` are skipped, and so are models whose `architecture.output_modalities` does not contain `text`. llama-swap loads a model when the first request for it arrives.
 
 ## Thinking levels
 
