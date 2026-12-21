@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const PROVIDER_ID = "llama-swap";
 const PROVIDER_NAME = "llama-swap";
-const DEFAULT_SERVER = "http://192.168.1.236:6969";
+const DEFAULT_SERVER = "http://localhost:8080";
 const DEFAULT_CONTEXT = 128_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 
