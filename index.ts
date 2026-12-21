@@ -8,7 +8,6 @@ const PROVIDER_ID = "llama-swap";
 const PROVIDER_NAME = "llama-swap";
 const DEFAULT_SERVER = "http://192.168.1.236:6969";
 const DEFAULT_CONTEXT = 128_000;
-const PLACEHOLDER_KEY = "llama-swap-local";
 const REQUEST_TIMEOUT_MS = 5_000;
 
 type ThinkingLevel = keyof ThinkingLevelMap;
@@ -39,7 +38,7 @@ interface ProviderSettings {
 
 interface Settings {
 	server: string;
-	apiKey: string;
+	apiKey?: string;
 	contextWindow: number;
 	maxTokens?: number;
 }
@@ -52,7 +51,15 @@ interface SwapModel {
 	context_window?: number;
 	architecture?: { input_modalities?: string[] };
 	capabilities?: { vision?: boolean; function_calling?: boolean };
-	meta?: { n_ctx?: number; llamaswap?: { reasoning_levels?: string[] } };
+	reasoning?: { supported?: boolean; mandatory?: boolean; supported_efforts?: string[] };
+	reasoning_options?: { type?: string; values?: string[] }[];
+	meta?: {
+		n_ctx?: number;
+		llamaswap?: {
+			reasoning?: { supported?: boolean; efforts?: string[] };
+			reasoning_levels?: string[];
+		};
+	};
 }
 
 async function readJson(path: string): Promise<Record<string, unknown> | undefined> {
@@ -93,20 +100,22 @@ async function resolveSettings(): Promise<Settings> {
 
 	return {
 		server: normalizeServer(envUrl || provider.baseUrl || DEFAULT_SERVER),
-		apiKey: envKey || storedKey || provider.apiKey || PLACEHOLDER_KEY,
+		apiKey: envKey || storedKey || provider.apiKey,
 		contextWindow,
 		maxTokens,
 	};
 }
 
-async function fetchCatalog(server: string, apiKey: string, signal?: AbortSignal): Promise<SwapModel[]> {
+async function fetchCatalog(server: string, apiKey: string | undefined, signal?: AbortSignal): Promise<SwapModel[]> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 	const onAbort = () => controller.abort();
 	signal?.addEventListener("abort", onAbort, { once: true });
 	try {
+		const headers: Record<string, string> = {};
+		if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 		const response = await fetch(`${server}/v1/models`, {
-			headers: { Authorization: `Bearer ${apiKey}` },
+			headers,
 			signal: controller.signal,
 		});
 		if (!response.ok) throw new Error(`/v1/models returned HTTP ${response.status}`);
@@ -122,16 +131,30 @@ function normalizeLevel(value: string): ThinkingLevel | undefined {
 	return LEVEL_ALIASES[value.trim().toLowerCase()];
 }
 
-function thinkingFrom(declared: string[] | undefined): { reasoning: boolean; map?: ThinkingLevelMap } {
-	const supported = new Set<ThinkingLevel>();
-	for (const entry of declared ?? []) {
+function reasoningOf(model: SwapModel): { efforts?: string[]; supported?: boolean; mandatory: boolean } {
+	const meta = model.meta?.llamaswap?.reasoning;
+	const efforts =
+		meta?.efforts ??
+		model.reasoning?.supported_efforts ??
+		model.reasoning_options?.find((option) => option.type === "effort")?.values ??
+		model.meta?.llamaswap?.reasoning_levels;
+	const supported =
+		meta?.supported ?? model.reasoning?.supported ?? (Array.isArray(efforts) && efforts.length > 0);
+	return { efforts, supported, mandatory: model.reasoning?.mandatory === true };
+}
+
+function thinkingFrom(model: SwapModel): { reasoning: boolean; map?: ThinkingLevelMap } {
+	const { efforts, supported, mandatory } = reasoningOf(model);
+	const supportedLevels = new Set<ThinkingLevel>();
+	for (const entry of efforts ?? []) {
 		const level = normalizeLevel(entry);
-		if (level) supported.add(level);
+		if (level) supportedLevels.add(level);
 	}
-	if (supported.size === 0) return { reasoning: false };
+	if (mandatory) supportedLevels.delete("off");
+	if (supportedLevels.size === 0) return { reasoning: supported };
 	const map = {} as ThinkingLevelMap;
 	for (const level of PI_LEVELS) {
-		map[level] = supported.has(level) ? (level === "off" ? "none" : level) : null;
+		map[level] = supportedLevels.has(level) ? (level === "off" ? "none" : level) : null;
 	}
 	return { reasoning: true, map };
 }
@@ -150,7 +173,7 @@ function isVision(model: SwapModel): boolean {
 function toProviderModel(model: SwapModel, settings: Settings) {
 	const contextWindow = contextWindowOf(model, settings.contextWindow);
 	const maxTokens = Math.min(settings.maxTokens ?? Math.floor(contextWindow / 4), contextWindow);
-	const { reasoning, map } = thinkingFrom(model.meta?.llamaswap?.reasoning_levels);
+	const { reasoning, map } = thinkingFrom(model);
 	return {
 		id: model.id,
 		name: model.name?.trim() || model.id,

@@ -62,7 +62,7 @@ Precedence, highest first:
 3. `models.json` `apiKey`
 4. Defaults
 
-Without a key, the extension sends `Bearer llama-swap-local`. An unprotected server ignores it.
+Without a key, the extension sends no `Authorization` header. A llama-swap server with `apiKeys` configured rejects that with 401.
 
 Pi shows the models under the provider `llama-swap`. Select one with `/model`. Per-model changes go in `providers["llama-swap"].modelOverrides`; Pi applies them above the discovered models.
 
@@ -76,20 +76,23 @@ The extension reads `GET /v1/models` at startup and on provider refresh. It uses
 | Display name | `name`, then `id` |
 | Context window | `context_length`, `context_window`, `meta.n_ctx`, then the `contextWindow` setting |
 | Image input | `architecture.input_modalities` contains `image`, or `capabilities.vision` |
-| Thinking levels | `meta.llamaswap.reasoning_levels` |
+| Thinking levels | `meta.llamaswap.reasoning.efforts`, `reasoning.supported_efforts`, `reasoning_options`, then `meta.llamaswap.reasoning_levels` |
 
 All models are listed, including unloaded ones. llama-swap loads a model when the first request for it arrives.
 
 ## Thinking levels
 
-Set `reasoning_levels` in the llama-swap model metadata:
+Declare reasoning in the llama-swap model capabilities:
 
 ```yaml
 models:
   my-model:
-    metadata:
-      reasoning_levels: [none, low, medium, xhigh]
+    capabilities:
+      reasoning: true
+      reasoning_efforts: [none, low, medium, xhigh]
 ```
+
+Legacy `metadata.reasoning_levels` is also read when the newer fields are absent. When `reasoning.mandatory` is true, `off` is not offered.
 
 The extension maps the Pi levels to these values:
 
@@ -102,7 +105,7 @@ The extension maps the Pi levels to these values:
 
 Only levels that the metadata declares are selectable. Any other Pi level is marked unsupported, and Pi clamps it to the nearest supported level. The value goes in the top-level `reasoning_effort` request field.
 
-If `reasoning_levels` is absent, the model is registered without thinking support.
+If no reasoning declaration is present, the model is registered without thinking support.
 
 ## Requirements
 
